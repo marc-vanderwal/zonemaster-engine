@@ -125,6 +125,23 @@ sub names {
     return @result;
 }
 
+sub unique_by_ip {
+    my ( $self ) = @_;
+
+    my %by_ip;
+
+    for my $k ( sort keys %{ $self->{_names} } ) {
+        my $r = $self->{_names}{$k};
+        if ( ref $r eq 'HASH' ) {
+            foreach my $ip ( keys %$r ) {
+                $by_ip{$ip} = $r->{$ip} unless exists $by_ip{$ip};
+            }
+        }
+    }
+
+    return values %by_ip;
+}
+
 sub sorted_items {
     my ( $self ) = @_;
 
@@ -307,6 +324,19 @@ set, both plain L<Zonemaster::Engine::DNSName> objects or the names of
 L<Zonemaster::Engine::Nameserver> objects.
 
 All names are returned as L<Zonemaster::Engine::DNSName> objects.
+
+=item unique_by_ip()
+
+Returns the list of L<Zonemaster::Engine::Nameserver> objects stored in the
+set, filtered such that no two objects with the same IP address appear in the
+resulting list. L<Zonemaster::Engine::DNSName> objects are left out of the
+resulting list.
+
+If the set contains more than one L<Zonemaster::Engine::Nameserver> objects
+whose IP addresses are equal, the function returns the object whose domain
+name sorts before all others.
+
+All IP addresses are returned as L<Zonemaster::Engine::Nameserver> objects.
 
 =item sorted_items()
 

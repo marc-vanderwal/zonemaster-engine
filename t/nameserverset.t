@@ -369,6 +369,60 @@ subtest 'names() method' => sub {
     );
 };
 
+subtest 'unique_by_ip() method' => sub {
+    my $set = Zonemaster::Engine::NameserverSet->new(
+        Zonemaster::Engine::DNSName->new( 'B.TEST' ),
+        Zonemaster::Engine::Nameserver->new(
+            {
+                name    => 'a.test',
+                address => '::1',
+            }
+        ),
+        Zonemaster::Engine::Nameserver->new(
+            {
+                name    => 'A.TEST',
+                address => '127.0.0.1',
+            }
+        ),
+        Zonemaster::Engine::Nameserver->new(
+            {
+                name    => 'd.test',
+                address => '2001:db8:bc::',
+            }
+        ),
+        Zonemaster::Engine::Nameserver->new(
+            {
+                name    => 'D.TEST',
+                address => '2001:db8:bbbb::1',
+            }
+        ),
+        Zonemaster::Engine::Nameserver->new(
+            {
+                name    => 'c.test',
+                address => '2001:db8:bc::',
+            }
+        ),
+    );
+
+    my @ips = $set->unique_by_ip();
+
+    my @expected = qw(
+                         a.test/127.0.0.1
+                         a.test/::1
+                         c.test/2001:db8:bc::
+                         d.test/2001:db8:bbbb::1
+                 );
+
+    is( scalar @ips, scalar @expected, 'correct list size' );
+    foreach my $item ( @expected ) {
+        ok( grep( { $_ eq $item } @ips ), "$item is in the list" );
+    }
+    ok(
+        List::Util::all( sub { $_->isa( 'Zonemaster::Engine::Nameserver' ) }, @ips ),
+        'unique_by_ip() returns Nameserver objects'
+    );
+};
+
 subtest 'get() method' => sub {
     my $set = Zonemaster::Engine::NameserverSet->new(
         Zonemaster::Engine::DNSName->new( 'B.TEST' ),
