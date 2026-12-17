@@ -13,6 +13,7 @@ use Zonemaster::Engine::DNSName::Functions qw( name );
 use Zonemaster::Engine::Recursor;
 use Zonemaster::Engine::Logger;
 use Zonemaster::Engine::Logger::Global qw( global_logger );
+use Zonemaster::Engine::NameserverSet;
 use Zonemaster::Engine::TestMethods;
 use Zonemaster::Engine::TestMethodsV2;
 use Zonemaster::Engine::Util qw[should_run_test];
@@ -298,27 +299,25 @@ sub address01 {
     local $Zonemaster::Engine::Logger::TEST_CASE_NAME = 'Address01';
     push my @results, _emit_log( TEST_CASE_START => { testcase => $Zonemaster::Engine::Logger::TEST_CASE_NAME } );
 
-    my @nss = uniq grep { $_->isa( 'Zonemaster::Engine::Nameserver' ) } (
+    my $nss = Zonemaster::Engine::NameserverSet->new(
         @{ Zonemaster::Engine::TestMethodsV2->get_del_ns_names_and_ips( $zone )  // [] },
         @{ Zonemaster::Engine::TestMethodsV2->get_zone_ns_names_and_ips( $zone ) // [] },
     );
 
-    unless ( @nss ) {
-        push @results, _emit_log( A01_NO_NAME_SERVERS_FOUND => {} );
-        return ( @results, _emit_log( TEST_CASE_END => { testcase => $Zonemaster::Engine::Logger::TEST_CASE_NAME } ) );
-    }
+    my $documentation_addr     = Zonemaster::Engine::NameserverSet->new();
+    my $local_use_addr         = Zonemaster::Engine::NameserverSet->new();
+    my $not_globally_reachable = Zonemaster::Engine::NameserverSet->new();
+    my $globally_reachable     = Zonemaster::Engine::NameserverSet->new();
 
-    my ( @documentation_addr, @local_use_addr, @not_globally_reachable, @globally_reachable );
-    my %ip_already_processed;
+    my $count = 0;
 
   NSS:
-    foreach my $ns ( @nss ) {
+    foreach my $ns ( $nss->items() ) {
+        next unless $ns->isa( 'Zonemaster::Engine::Nameserver' );
+
+        $count++;
+
         my $ns_ip = $ns->address->short;
-
-        next if exists $ip_already_processed{$ns_ip};
-        $ip_already_processed{$ns_ip} = [ grep { $_->address->short eq $ns_ip } @nss ];
-
-        my @matching_nss = @{ $ip_already_processed{$ns_ip} };
 
         my $ip_details_ref = $class->_find_special_address( $ns->address );
 
@@ -326,7 +325,7 @@ sub address01 {
             my $ip_category = ${$ip_details_ref}{name};
 
             if ( index( $ip_category, 'Documentation' ) != -1 ) {
-                push @documentation_addr, @matching_nss;
+                $documentation_addr->push( $ns );
                 next;
             }
 
@@ -334,25 +333,30 @@ sub address01 {
               ( 'Private-Use', 'Loopback', 'Link Local', 'Link-Local', 'Unique-Local', 'Shared Address Space' );
             foreach my $category ( @categories ) {
                 if ( index( $ip_category, $category ) != -1 ) {
-                    push @local_use_addr, @matching_nss;
+                    $local_use_addr->push( $ns );
                     next NSS;
                 }
             }
 
             if ( index( ${$ip_details_ref}{globally_reachable}, 'True' ) == -1 ) {
-                push @not_globally_reachable, @matching_nss;
+                $not_globally_reachable->push( $ns );
                 next;
             }
         } ## end if ( $ip_details_ref )
 
-        push @globally_reachable, @matching_nss;
+        $globally_reachable->push( $ns );
     } ## end NSS: foreach my $ns ( @nss )
 
-    if ( @globally_reachable ) {
+    if ( $count == 0 ) {
+        push @results, _emit_log( A01_NO_NAME_SERVERS_FOUND => {} );
+        return ( @results, _emit_log( TEST_CASE_END => { testcase => $Zonemaster::Engine::Logger::TEST_CASE_NAME } ) );
+    }
+
+    if ( not $globally_reachable->is_empty() ) {
         push @results,
           _emit_log(
             A01_GLOBALLY_REACHABLE_ADDR => {
-                ns_list => join( q{;}, uniq sort @globally_reachable )
+                ns_list => join( q{;}, $globally_reachable->sorted_items() )
             }
           );
     }
@@ -360,29 +364,29 @@ sub address01 {
         push @results, _emit_log( A01_NO_GLOBALLY_REACHABLE_ADDR => {} );
     }
 
-    if ( @documentation_addr ) {
+    if ( not $documentation_addr->is_empty() ) {
         push @results,
           _emit_log(
             A01_DOCUMENTATION_ADDR => {
-                ns_list => join( q{;}, uniq sort @documentation_addr )
+                ns_list => join( q{;}, $documentation_addr->sorted_items() )
             }
           );
     }
 
-    if ( @local_use_addr ) {
+    if ( not $local_use_addr->is_empty() ) {
         push @results,
           _emit_log(
             A01_LOCAL_USE_ADDR => {
-                ns_list => join( q{;}, uniq sort @local_use_addr )
+                ns_list => join( q{;}, $local_use_addr->sorted_items() )
             }
           );
     }
 
-    if ( @not_globally_reachable ) {
+    if ( not $not_globally_reachable->is_empty() ) {
         push @results,
           _emit_log(
             A01_ADDR_NOT_GLOBALLY_REACHABLE => {
-                ns_list => join( q{;}, uniq sort @not_globally_reachable )
+                ns_list => join( q{;}, $not_globally_reachable->sorted_items() )
             }
           );
     }

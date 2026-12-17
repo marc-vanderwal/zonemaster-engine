@@ -1,133 +1,148 @@
 use strict;
 use warnings;
 
-use Test::More;
-use File::Basename;
+use File::Basename qw( dirname );
 use File::Spec::Functions qw( rel2abs );
 use lib dirname( rel2abs( $0 ) );
-
-BEGIN {
-    use_ok( q{Zonemaster::Engine} );
-    use_ok( q{Zonemaster::Engine::Nameserver} );
-    use_ok( q{Zonemaster::Engine::Test::Address} );
-    use_ok( q{TestUtil}, qw( perform_testcase_testing ) );
-}
+use TestUtil::DSL;
 
 ###########
 # address01 - https://doc.zonemaster.net/latest/specifications/test-zones/Address-TP/address01.html
-my $test_module = 'Address';
-my $test_case   = 'address01';
-my @all_tags    = qw(A01_ADDR_NOT_GLOBALLY_REACHABLE
+testing_test_case 'Address', 'address01';
+
+all_tags qw(A01_ADDR_NOT_GLOBALLY_REACHABLE
   A01_DOCUMENTATION_ADDR
   A01_GLOBALLY_REACHABLE_ADDR
   A01_LOCAL_USE_ADDR
   A01_NO_GLOBALLY_REACHABLE_ADDR
   A01_NO_NAME_SERVERS_FOUND);
 
-# Common hint file (test-zone-data/COMMON/hintfile)
-Zonemaster::Engine::Recursor->remove_fake_addresses( '.' );
-Zonemaster::Engine::Recursor->add_fake_addresses(
-    '.',
-    {
-        'ns1' => [ '127.1.0.1', 'fda1:b2:c3::127:1:0:1' ],
-        'ns2' => [ '127.1.0.2', 'fda1:b2:c3::127:1:0:2' ],
-    },
-);
+root_hints 'ns1' => [ '127.1.0.1', 'fda1:b2:c3::127:1:0:1' ],
+           'ns2' => [ '127.1.0.2', 'fda1:b2:c3::127:1:0:2' ];
 
-# Test zone scenarios
-# - Documentation: L<TestUtil/perform_testcase_testing()>
-# - Format: { SCENARIO_NAME => [
-#     testable,
-#     zone_name,
-#     [ MANDATORY_MESSAGE_TAGS ],
-#     [ FORBIDDEN_MESSAGE_TAGS ],
-#     [ UNDELEGATED_NS ],
-#     [ UNDELEGATED_DS ],
-#   ] }
-#
-# - One of MANDATORY_MESSAGE_TAGS and FORBIDDEN_MESSAGE_TAGS may be undefined.
-#   See documentation for the meaning of that.
+zone_name_template '{SCENARIO}.{TESTCASE}.xa';
 
-my %subtests = (
-    'GOOD-1'            => [ 1, q(good-1.address01.xa), [qw(A01_GLOBALLY_REACHABLE_ADDR)], undef, [], [] ],
-    'ALL-NON-REACHABLE' => [
-        1,
-        q(all-non-reachable.address01.xa),
-        [qw(A01_ADDR_NOT_GLOBALLY_REACHABLE A01_LOCAL_USE_ADDR A01_DOCUMENTATION_ADDR A01_NO_GLOBALLY_REACHABLE_ADDR)],
-        undef,
-        [],
-        [],
-    ],
-    'MIXED-LOCAL-DOC-1' => [
-        1,
-        q(mixed-local-doc-1.address01.xa),
-        [qw(A01_LOCAL_USE_ADDR A01_DOCUMENTATION_ADDR A01_GLOBALLY_REACHABLE_ADDR)],
-        undef, [], [],
-    ],
-    'MIXED-LOCAL-DOC-2' => [
-        1,
-        q(mixed-local-doc-2.address01.xa),
-        [qw(A01_LOCAL_USE_ADDR A01_DOCUMENTATION_ADDR A01_GLOBALLY_REACHABLE_ADDR)],
-        undef, [], [],
-    ],
-    'MIXED-LOCAL-OTHER-1' => [
-        1,
-        q(mixed-local-other-1.address01.xa),
-        [qw(A01_LOCAL_USE_ADDR A01_ADDR_NOT_GLOBALLY_REACHABLE A01_GLOBALLY_REACHABLE_ADDR)],
-        undef, [], [],
-    ],
-    'MIXED-LOCAL-OTHER-2' => [
-        1,
-        q(mixed-local-other-2.address01.xa),
-        [qw(A01_LOCAL_USE_ADDR A01_ADDR_NOT_GLOBALLY_REACHABLE A01_GLOBALLY_REACHABLE_ADDR)],
-        undef, [], [],
-    ],
-    'MIXED-DOC-OTHER-1' => [
-        1,
-        q(mixed-doc-other-1.address01.xa),
-        [qw(A01_DOCUMENTATION_ADDR A01_ADDR_NOT_GLOBALLY_REACHABLE A01_GLOBALLY_REACHABLE_ADDR)],
-        undef, [], [],
-    ],
-    'MIXED-DOC-OTHER-2' => [
-        1,
-        q(mixed-doc-other-2.address01.xa),
-        [qw(A01_DOCUMENTATION_ADDR A01_ADDR_NOT_GLOBALLY_REACHABLE A01_GLOBALLY_REACHABLE_ADDR)],
-        undef, [], [],
-    ],
-    'MIXED-ALL-1' => [
-        1, q(mixed-all-1.address01.xa),
-        [qw(A01_ADDR_NOT_GLOBALLY_REACHABLE A01_DOCUMENTATION_ADDR A01_LOCAL_USE_ADDR A01_GLOBALLY_REACHABLE_ADDR)],
-        undef, [], [],
-    ],
-    'MIXED-ALL-2' => [
-        1, q(mixed-all-2.address01.xa),
-        [qw(A01_ADDR_NOT_GLOBALLY_REACHABLE A01_DOCUMENTATION_ADDR A01_LOCAL_USE_ADDR A01_GLOBALLY_REACHABLE_ADDR)],
-        undef, [], [],
-    ],
-    'NO-NAME-SERVERS' => [ 1, q(no-name-servers.address01.xa), [qw(A01_NO_NAME_SERVERS_FOUND)], undef, [], [] ],
-);
+scenario 'GOOD-1' => sub {
+    # FIXME: According to RFC 10001, Section 4.1, IPv4-embedded addresses are
+    # not acceptable as IPv6 addresses for authoritative nameservers. This
+    # means that 64:ff9b::/96 must not be deemed acceptable. Here we do accept
+    # ns2.good-1.address01.xa with 64:ff9b::1 - not good!
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => {
+        ns_list => 'ns1.good-1.address01.xa/192.36.148.17;'
+                 . 'ns1.good-1.address01.xa/2001:7fe::53;'
+                 . 'ns2.good-1.address01.xa/192.175.48.1;'
+                 . 'ns2.good-1.address01.xa/64:ff9b::1'
+    };
+    forbid_others;
+};
 
-###########
+scenario 'ALL-NON-REACHABLE' => sub {
+    expect 'A01_ADDR_NOT_GLOBALLY_REACHABLE' => {
+        ns_list => 'ns1.all-non-reachable.address01.xa/2001:2::127:11:1:31;'
+                 . 'ns3.all-non-reachable.address01.xa/192.0.0.33'
+    };
+    expect 'A01_LOCAL_USE_ADDR' => {
+        ns_list => 'ns1.all-non-reachable.address01.xa/10.0.0.31;'
+                 . 'ns2.all-non-reachable.address01.xa/fc00::127:11:1:32'
+    };
+    expect 'A01_DOCUMENTATION_ADDR' => {
+        ns_list => 'ns2.all-non-reachable.address01.xa/203.0.113.32;'
+                 . 'ns3.all-non-reachable.address01.xa/3fff::127:11:1:33'
+    };
+    expect 'A01_NO_GLOBALLY_REACHABLE_ADDR' => {};
 
-my $datafile = 't/' . basename( $0, '.t' ) . '.data';
+    forbid_others;
+};
 
-if ( not $ENV{ZONEMASTER_RECORD} ) {
-    die q{Stored data file missing} if not -r $datafile;
-    Zonemaster::Engine->preload_cache( $datafile );
-    Zonemaster::Engine::Profile->effective->set( q{no_network}, 1 );
-}
+scenario 'MIXED-LOCAL-DOC-1' => sub {
+    expect 'A01_LOCAL_USE_ADDR' => { ns_list => 'ns1.mixed-local-doc-1.address01.xa/192.168.11.31' };
+    expect 'A01_DOCUMENTATION_ADDR' => { ns_list => 'ns2.mixed-local-doc-1.address01.xa/2001:db8::127:11:1:32' };
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => {
+        ns_list => 'ns1.mixed-local-doc-1.address01.xa/2001:7fe::53;'
+                 . 'ns2.mixed-local-doc-1.address01.xa/192.36.148.17'
+    };
 
-Zonemaster::Engine::Profile->effective->merge(
-    Zonemaster::Engine::Profile->from_json( qq({ "test_cases": [ "$test_case" ] }) ) );
+    forbid_others;
+};
 
-perform_testcase_testing(
-    $test_case, $test_module, \@all_tags, \%subtests,
-    $ENV{ZONEMASTER_SELECTED_SCENARIOS},
-    $ENV{ZONEMASTER_DISABLED_SCENARIOS},
-);
+scenario 'MIXED-LOCAL-DOC-2' => sub {
+    expect 'A01_LOCAL_USE_ADDR' => { ns_list => 'ns2.mixed-local-doc-2.address01.xa/fc00::127:11:1:32' };
+    expect 'A01_DOCUMENTATION_ADDR' => { ns_list => 'ns1.mixed-local-doc-2.address01.xa/192.0.2.31' };
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => {
+        ns_list => 'ns1.mixed-local-doc-2.address01.xa/2001:7fe::53;'
+                 . 'ns2.mixed-local-doc-2.address01.xa/192.58.128.30'
+    };
 
-if ( $ENV{ZONEMASTER_RECORD} ) {
-    Zonemaster::Engine->save_cache( $datafile );
-}
+    forbid_others;
+};
 
-done_testing;
+scenario 'MIXED-LOCAL-OTHER-1' => sub {
+    expect 'A01_LOCAL_USE_ADDR' => { ns_list => 'ns1.mixed-local-other-1.address01.xa/169.254.0.31' };
+    expect 'A01_ADDR_NOT_GLOBALLY_REACHABLE' => {
+        ns_list => 'ns2.mixed-local-other-1.address01.xa/2001:2::127:11:1:32'
+    };
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => {
+        ns_list => 'ns1.mixed-local-other-1.address01.xa/2001:7fe::53;'
+                 . 'ns2.mixed-local-other-1.address01.xa/192.58.128.30'
+    };
+
+    forbid_others;
+};
+
+scenario 'MIXED-LOCAL-OTHER-2' => sub {
+    expect 'A01_LOCAL_USE_ADDR' => { ns_list => 'ns2.mixed-local-other-2.address01.xa/fc00::127:11:1:32' };
+    expect 'A01_ADDR_NOT_GLOBALLY_REACHABLE' => { ns_list => 'ns1.mixed-local-other-2.address01.xa/198.18.0.31' };
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => {
+        ns_list => 'ns1.mixed-local-other-2.address01.xa/2001:7fe::53;'
+                 . 'ns2.mixed-local-other-2.address01.xa/192.58.128.30'
+    };
+
+    forbid_others;
+};
+
+scenario 'MIXED-DOC-OTHER-1' => sub {
+    expect 'A01_DOCUMENTATION_ADDR' => { ns_list => 'ns1.mixed-doc-other-1.address01.xa/198.51.100.31' };
+    expect 'A01_ADDR_NOT_GLOBALLY_REACHABLE' => { ns_list => 'ns2.mixed-doc-other-1.address01.xa/64:ff9b:1:0:127:11:1:32' };
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => {
+        ns_list => 'ns1.mixed-doc-other-1.address01.xa/2001:7fe::53;'
+                 . 'ns2.mixed-doc-other-1.address01.xa/192.58.128.30'
+    };
+
+    forbid_others;
+};
+
+scenario 'MIXED-DOC-OTHER-2' => sub {
+    expect 'A01_DOCUMENTATION_ADDR' => { ns_list => 'ns2.mixed-doc-other-2.address01.xa/3fff::127:11:1:32' };
+    expect 'A01_ADDR_NOT_GLOBALLY_REACHABLE' => { ns_list => 'ns1.mixed-doc-other-2.address01.xa/240.0.0.31' };
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => {
+        ns_list => 'ns1.mixed-doc-other-2.address01.xa/2001:7fe::53;'
+                 . 'ns2.mixed-doc-other-2.address01.xa/192.58.128.30'
+    };
+
+    forbid_others;
+};
+
+scenario 'MIXED-ALL-1' => sub {
+    expect 'A01_ADDR_NOT_GLOBALLY_REACHABLE' => { ns_list => 'ns2.mixed-all-1.address01.xa/2002::127:11:1:32' };
+    expect 'A01_DOCUMENTATION_ADDR' => { ns_list => 'ns2.mixed-all-1.address01.xa/203.0.113.32' };
+    expect 'A01_LOCAL_USE_ADDR' => { ns_list => 'ns1.mixed-all-1.address01.xa/172.16.0.31' };
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => { ns_list => 'ns1.mixed-all-1.address01.xa/2001:7fe::53' };
+
+    forbid_others;
+};
+
+scenario 'MIXED-ALL-2' => sub {
+    expect 'A01_ADDR_NOT_GLOBALLY_REACHABLE' => { ns_list => 'ns1.mixed-all-2.address01.xa/198.18.0.31' };
+    expect 'A01_DOCUMENTATION_ADDR' => { ns_list => 'ns2.mixed-all-2.address01.xa/2001:db8::127:11:1:32' };
+    expect 'A01_LOCAL_USE_ADDR' => { ns_list => 'ns1.mixed-all-2.address01.xa/fe80::127:11:1:31' };
+    expect 'A01_GLOBALLY_REACHABLE_ADDR' => { ns_list => 'ns2.mixed-all-2.address01.xa/192.58.128.30' };
+
+    forbid_others;
+};
+
+scenario 'NO-NAME-SERVERS' => sub {
+    expect 'A01_NO_NAME_SERVERS_FOUND' => {};
+    forbid_others;
+};
+
+no_more_scenarios;
