@@ -1100,18 +1100,15 @@ sub consistency06 {
 
     local $Zonemaster::Engine::Logger::TEST_CASE_NAME = 'Consistency06';
     push my @results, _emit_log( TEST_CASE_START => { testcase => $Zonemaster::Engine::Logger::TEST_CASE_NAME } );
-    my %nsnames_and_ip;
     my %mnames;
     my $query_type = q{SOA};
 
-    foreach my $local_ns (
+    my $ns_set = Zonemaster::Engine::NameserverSet->new(
         @{ Zonemaster::Engine::TestMethods->method4( $zone ) },
         @{ Zonemaster::Engine::TestMethods->method5( $zone ) },
-      )
-    {
+    );
 
-        next if $nsnames_and_ip{ $local_ns->name->string . q{/} . $local_ns->address->short };
-
+    foreach my $local_ns ( $ns_set->items ) {
         if ( _ip_disabled_message( \@results, $local_ns, $query_type ) ) {
             next;
         }
@@ -1131,9 +1128,8 @@ sub consistency06 {
         }
         else {
             push @{ $mnames{ lc( $soa->mname ) } }, $local_ns->name->string . q{/} . $local_ns->address->short;
-            $nsnames_and_ip{ $local_ns->name->string . q{/} . $local_ns->address->short }++;
         }
-    } ## end foreach my $local_ns ( @{ Zonemaster::Engine::TestMethods...})
+    } ## end foreach my $local_ns ( $ns_set->items )
 
     if ( scalar( keys %mnames ) == 1 ) {
         push @results,
